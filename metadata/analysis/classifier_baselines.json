@@ -1,7 +1,7 @@
 {
  "n": 1508,
  "models": {
-  "full_20_descriptors": {
+  "full_16_descriptors": {
    "auc": 0.869,
    "ci": [
     0.851,

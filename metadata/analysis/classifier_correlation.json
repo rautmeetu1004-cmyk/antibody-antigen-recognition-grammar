@@ -1,0 +1,60 @@
+{
+ "n_interfaces": 1508,
+ "n_descriptors": 16,
+ "point_biserial_vs_ppi_label": {
+  "f_hbond": -0.3455572395793055,
+  "f_salt": -0.05178437921063057,
+  "f_vdw": 0.2215989572050893,
+  "f_aromatic": -0.40476468452534975,
+  "f_apolar_apolar": 0.4709070714658261,
+  "f_cation_pi": -0.2808259825925856,
+  "f_opp_charge": -0.024421220790372018,
+  "f_like_charge": 0.1511013633293687,
+  "f_target_sidechain_read": -0.11719679873512008,
+  "mean_min_dist": 0.30963728497877935,
+  "n_pairs": 0.2365930165731748,
+  "probe_rg": 0.14799427724941958,
+  "probe_planarity": -0.21930719923875305,
+  "probe_elongation": -0.0933288735129794,
+  "target_rg": 0.13778665597613687,
+  "target_planarity": -0.1624704691259567
+ },
+ "interdescriptor_mean_abs_r": 0.172,
+ "interdescriptor_max_abs_r": 0.978,
+ "frac_pairs_abs_r_below_0.2": 0.733,
+ "leading_pair_r": {
+  "f_aromatic~f_apolar_apolar": -0.249
+ },
+ "strongest_correlated_pairs": [
+  {
+   "a": "probe_rg",
+   "b": "target_rg",
+   "r": 0.978
+  },
+  {
+   "a": "f_salt",
+   "b": "f_opp_charge",
+   "r": 0.83
+  },
+  {
+   "a": "f_hbond",
+   "b": "mean_min_dist",
+   "r": -0.819
+  },
+  {
+   "a": "probe_planarity",
+   "b": "target_planarity",
+   "r": 0.708
+  },
+  {
+   "a": "f_hbond",
+   "b": "f_apolar_apolar",
+   "r": -0.617
+  },
+  {
+   "a": "n_pairs",
+   "b": "probe_rg",
+   "r": 0.615
+  }
+ ]
+}

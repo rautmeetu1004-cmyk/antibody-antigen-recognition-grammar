@@ -1,6 +1,6 @@
 """add14 - classifier baselines, leakage-safe CV, and calibration (Perplexity #9 close).
 
-Reviewer C's request: the AUC 0.875 needs (a) preprocessing inside the CV folds, (b) simple
+Reviewer C's request: the AUC 0.869 needs (a) preprocessing inside the CV folds, (b) simple
 baselines to prove the signal is distributed and not a single-descriptor artefact, and (c) a
 calibration curve. All from committed tables (cluster30 from the manifest, so no data symlinks
 needed).
@@ -70,7 +70,7 @@ def main():
     # leakage-safe full model
     auc_full,p_full=grouped_auc(X,y,groups)
     lo,hi=boot_ci(y,p_full)
-    models["full_20_descriptors"]={"auc":round(auc_full,3),"ci":[round(lo,3),round(hi,3)],
+    models["full_16_descriptors"]={"auc":round(auc_full,3),"ci":[round(lo,3),round(hi,3)],
         "balanced_acc":round(balanced_accuracy_score(y,(p_full>0.5).astype(int)),3)}
     # single-feature baselines
     for name,col in [("interface_size_only",npairs),("resolution_only",res),
@@ -91,19 +91,19 @@ def main():
        f"Descriptor matrix {X.shape[0]} interfaces x {X.shape[1]} features; "
        "5-fold GroupKFold by cluster30; StandardScaler fit **inside** each fold (leakage-safe).\n",
        "| Model | AUC |","|---|---:|"]
-    L.append(f"| **Full (20 descriptors)** | **{models['full_20_descriptors']['auc']:.3f}** "
-             f"[{models['full_20_descriptors']['ci'][0]:.3f}, {models['full_20_descriptors']['ci'][1]:.3f}] |")
+    L.append(f"| **Full (16 descriptors)** | **{models['full_16_descriptors']['auc']:.3f}** "
+             f"[{models['full_16_descriptors']['ci'][0]:.3f}, {models['full_16_descriptors']['ci'][1]:.3f}] |")
     for k in ["interface_size_only","resolution_only","target_length_only","mean_min_dist_only"]:
         L.append(f"| {k.replace('_',' ')} | {models[k]['auc']:.3f} |")
-    L.append(f"\nBalanced accuracy (full) {models['full_20_descriptors']['balanced_acc']:.3f}. "
+    L.append(f"\nBalanced accuracy (full) {models['full_16_descriptors']['balanced_acc']:.3f}. "
              "Calibration curve: `figures/classifier_calibration.png`.\n")
     L.append("Each single descriptor discriminates far worse than the full model, so the "
              "separability is distributed across many interface properties rather than driven "
              "by interface size, resolution, or antigen length. Scaling is fit within folds, so "
              "the AUC is not inflated by preprocessing leakage.")
     OUT_MD.write_text("\n".join(L))
-    print("full AUC (leakage-safe):",models["full_20_descriptors"]["auc"],
-          "| baselines:",{k:models[k]["auc"] for k in models if k!="full_20_descriptors"})
+    print("full AUC (leakage-safe):",models["full_16_descriptors"]["auc"],
+          "| baselines:",{k:models[k]["auc"] for k in models if k!="full_16_descriptors"})
     print("wrote",OUT_JSON.name,"and calibration figure")
 
 if __name__=="__main__":

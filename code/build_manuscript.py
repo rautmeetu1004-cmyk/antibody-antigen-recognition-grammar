@@ -971,11 +971,11 @@ def build_manuscript():
     para(doc,
          "Considering all measured interface properties together clarifies how "
          "large the overall difference is. In a principal component projection of "
-         "twenty descriptors, 93.8 percent of antibody interfaces fall within the "
+         "sixteen descriptors, 93.8 percent of antibody interfaces fall within the "
          "95 percent ellipse of the protein-protein distribution, so the two classes "
          "overlap heavily along any single axis. A classifier trained on the same "
          "descriptors with cross-validation grouped by independence unit "
-         "nevertheless separates them with an area under the curve of 0.875. The "
+         "nevertheless separates them with an area under the curve of 0.869. The "
          "antibody signature is real but distributed across many properties rather "
          "than concentrated in one.",
          align=WD_ALIGN_PARAGRAPH.JUSTIFY)
