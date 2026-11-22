@@ -462,7 +462,7 @@ z
     <text style="font-weight: 700; font-size: 9.2px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #b2182b" x="165.393" y="492.599528" transform="rotate(-0 165.393 492.599528)">Interface classifier</text>
    </g>
    <g id="text_28">
-    <text style="font-size: 8px; font-family: 'DejaVu Sans'; fill: #222222" transform="translate(93.188625 515.296879)">20 descriptors; logistic regression +</text>
+    <text style="font-size: 8px; font-family: 'DejaVu Sans'; fill: #222222" transform="translate(93.188625 515.296879)">16 descriptors; logistic regression +</text>
     <text style="font-size: 8px; font-family: 'DejaVu Sans'; fill: #222222" transform="translate(85.264875 526.096879)">random forest; GroupKFold by cluster30</text>
     <text style="font-size: 8px; font-family: 'DejaVu Sans'; fill: #222222" transform="translate(146.758625 537.601254)">AUC 0.87</text>
    </g>
