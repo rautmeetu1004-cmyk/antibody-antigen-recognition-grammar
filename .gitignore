@@ -35,3 +35,7 @@ metadata/skempi/skempi_v2.csv
 CODE_AUDIT.md
 REVISION_PLAN.md
 MANUSCRIPT_v6_redlined.docx
+
+# build outputs of code/build_manuscript.py (deliverables are the *_MolecularImmunology_*.docx files)
+/MANUSCRIPT.docx
+/SUPPLEMENTARY.docx

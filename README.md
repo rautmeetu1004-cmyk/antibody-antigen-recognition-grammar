@@ -26,9 +26,13 @@ and avoid ligand-binding sites.
 ## Repository layout
 
 ```
-code/                    31 analysis scripts (see below)
-figures/                 33 figures
-manuscript/              MANUSCRIPT.docx, SUPPLEMENTARY.docx
+code/                    64 analysis and figure scripts (see below)
+figures/                 51 figures
+MANUSCRIPT_MolecularImmunology_final.docx        submitted manuscript
+MANUSCRIPT_MolecularImmunology_redlined.docx     the same with tracked changes
+SUPPLEMENTARY_MolecularImmunology_final.docx     supplementary information
+SUPPLEMENTARY_MolecularImmunology_redlined.docx  the same with tracked changes
+manuscript/              supplementary spreadsheets
 metadata/
   corpus_manifest.csv    all 3,084 structures with descriptions and exclusion reasons
   analysis/*.json        result file for every analysis
@@ -99,8 +103,39 @@ python3 code/case_lysozyme.py               # case study
 python3 code/case_matched_targets.py        # matched antigen pairs
 python3 code/audit_phases.py                # 13 machinery checks
 python3 code/audit_full.py                  # 26 cross-analysis checks
-python3 code/build_manuscript.py            # regenerate both DOCX files
+python3 code/build_manuscript.py            # rebuild SUPPLEMENTARY.docx (see below)
 ```
+
+### What `build_manuscript.py` does and does not rebuild
+
+The script writes `MANUSCRIPT.docx` and `SUPPLEMENTARY.docx` at the repository
+root. These are build outputs and are not the submitted files.
+
+**`SUPPLEMENTARY.docx` reproduces the shipped supplementary exactly**, paragraph
+for paragraph and table row for table row, including every number drawn from
+`metadata/analysis/*.json`. Checking it is the way to confirm that a re-run of
+the analysis has not moved any supplementary value:
+
+```bash
+python3 code/build_manuscript.py
+# then diff SUPPLEMENTARY.docx against SUPPLEMENTARY_MolecularImmunology_final.docx
+```
+
+**`MANUSCRIPT.docx` does not reproduce the submitted manuscript.** The main text
+was rewritten after this script was last updated: the Results and Discussion were
+recast, all eighteen figures were moved to their point of citation, two figures
+were promoted out of the supplementary, and the submitted file carries tracked
+changes that no generator can express. The generated main manuscript is a
+superseded first draft, kept because it still records how the draft was
+assembled from the JSON results. Treat
+`MANUSCRIPT_MolecularImmunology_final.docx` as the only authority for the main
+text, and do not regenerate over it.
+
+One supplementary asset is not reproducible from source:
+`figures/supp_contact_types.png` (Fig. S22, the annotated contact-type gallery)
+was rendered by hand in PyMOL and its script was never committed. The image is
+version controlled so the build works, but the panel cannot currently be
+regenerated.
 
 ## Methodological notes worth reading before reuse
 
@@ -150,7 +185,7 @@ corrected account.
 
 ## Citation
 
-Manuscript in preparation. See `manuscript/MANUSCRIPT.docx`.
+Manuscript in preparation. See `MANUSCRIPT_MolecularImmunology_final.docx`.
 
 ## License
 

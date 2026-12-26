@@ -1,5 +1,24 @@
 """Build the Springer-format manuscript and its supplementary file as .docx.
 
+Status, as of the table renumber of December 2026:
+
+  build_supplementary() is current. It reproduces
+  SUPPLEMENTARY_MolecularImmunology_final.docx exactly, paragraph for paragraph
+  and table row for table row, so re-running it is the way to check that a
+  re-run of the analysis has not moved a supplementary number.
+
+  build_manuscript() is SUPERSEDED and does not reproduce
+  MANUSCRIPT_MolecularImmunology_final.docx. The main text was rewritten after
+  this function was last updated: Results and Discussion were recast, all
+  eighteen figures were moved to their point of citation, two figures were
+  promoted out of the supplementary, and the submitted file carries tracked
+  changes that a generator cannot express. It is kept as a record of how the
+  first draft was assembled from the JSON results. Do not regenerate over the
+  submitted manuscript.
+
+Both functions write to the repository root as MANUSCRIPT.docx and
+SUPPLEMENTARY.docx, which are build outputs rather than deliverables.
+
 Numbers are pulled from metadata/analysis/*.json wherever practical so the text
 cannot drift from the results it describes.
 """
@@ -1271,6 +1290,8 @@ def build_supplementary():
               "unconventionally: a matched comparison of antibody and co-evolved "
               "protein interfaces",
          size=11, italic=True, align=WD_ALIGN_PARAGRAPH.CENTER)
+    para(doc, "Meetrayu Raut, Amrita Sinharay, Anup Kale",
+         size=11, align=WD_ALIGN_PARAGRAPH.CENTER)
 
     heading(doc, "Contents", 1)
     table(doc, [
@@ -1283,11 +1304,14 @@ def build_supplementary():
         ["S6", "Burial thermodynamics", "Table S6"],
         ["S7", "Interface geometry", "Table S7"],
         ["S8", "Verification checks and corrected errors",
-         "Text, Tables S8 to S10"],
+         "Text, Tables S8 and S9"],
         ["S9", "Analysis code and the purpose of each script",
-         "Tables S11 to S13"],
-        ["S10", "Supplementary figures", "Figs. S1 to S23"],
-        ["S11", "Supplementary data files", "Table S14"],
+         "Tables S10 to S12"],
+        ["S10", "Supplementary figures", "Figs. S1 to S22"],
+        ["S11", "Supplementary data files", "Table S13"],
+        ["S12", "Statistical design and null models", "Tables S14 and S15"],
+        ["Data S1", "Corpus manifest, all PDB identifiers screened",
+         "Spreadsheet"],
     ])
     para(doc, "Table of contents for the supplementary information.", size=9)
 
@@ -1356,9 +1380,11 @@ def build_supplementary():
 
     table(doc, [
         ["Confound", "Test", "Observed r", "Reference", "Verdict"],
+        ["Secondary structure", "probe loop"] + _rd("loop_probe"),
         ["Secondary structure", "loop to loop"] + _rd("loop_both"),
         ["Secondary structure", "target loop"] + _rd("target_loop"),
         ["Secondary structure", "target strand"] + _rd("target_strand"),
+        ["Secondary structure", "target helix"] + _rd("target_helix"),
         ["Fold class", "mainly alpha", "0.167", "null 0.242 [0.168, 0.336]",
          "not raised"],
         ["Fold class", "mainly beta", "0.260", "null 0.312 [0.214, 0.394]",
@@ -1380,7 +1406,11 @@ def build_supplementary():
     ])
     para(doc, "Table S4 Confound controls. Each stratified comparison is referenced "
               "to a null drawn at the same sample size, because restriction reduces "
-              "sample size and attenuates correlation independently of biology.",
+              "sample size and attenuates correlation independently of biology. The "
+              "secondary-structure strata use the DSSP assignment, matching the "
+              "values quoted in Section 3.6; the in-house Kabsch-Sander cross-check, "
+              "which gives 0.185 for loop to loop against a null of 0.323, is "
+              "reported in Section 3.6 and plotted in Fig. 10a.",
          size=9)
 
     heading(doc, "S5. Paratope composition against two backgrounds", 1)
@@ -1489,39 +1519,14 @@ def build_supplementary():
               "disagreement quantifies the per-chain limitation of the in-house "
               "implementation.", size=9)
 
-    heading(doc, "S8.3 Section 3.6 recomputed on DSSP assignments", 2)
-    rc = J("loop_confound_real_dssp.json")
-    lc, comp = rc["loop_confound"], rc["ss_composition"]
-    rows = [["Stratum", "Antibody contacts", "Cross-group r", "Size-matched null",
-             "Verdict"]]
-    for key, lab in (("all", "all contacts"), ("loop_probe", "probe loop"),
-                     ("loop_both", "loop to loop"), ("target_loop", "target loop"),
-                     ("target_strand", "target strand"),
-                     ("target_helix", "target helix")):
-        e = lc[key]
-        if "null_ci" in e:
-            ref = (f"{e['null_median']:.3f} "
-                   f"[{e['null_ci'][0]:.3f}, {e['null_ci'][1]:.3f}]")
-            verdict = "below null" if e["r"] < e["null_ci"][0] else "within null"
-        else:
-            ref, verdict = "-", "reference value"
-        rows.append([lab, f"{e['n_antibody']:,}", f"{e['r']:.3f}", ref, verdict])
-    table(doc, rows)
-    para(doc, "Table S10 The Section 3.6 loop-confound test repeated with secondary "
-              "structure taken from the DSSP program rather than from the in-house "
-              "assignment. Annotations were available for "
-              f"{rc['n_structures_with_dssp']:,} of "
-              f"{rc['n_structures_with_dssp'] + rc['n_structures_without_dssp']:,} "
-              "corpus entries, labelling "
-              f"{rc['n_residues_labelled']:,} residues. Loop-weighted composition at "
-              "the interface, in the same weighting, is "
-              f"{comp['antibody_probe']['loop']:.1%} loop for the paratope, "
-              f"{comp['antibody_target']['loop']:.1%} for the epitope, "
-              f"{comp['ppi_probe']['loop']:.1%} and "
-              f"{comp['ppi_target']['loop']:.1%} for the two protein-protein sides. "
-              "The loop-to-loop and target-loop strata remain below their nulls, so "
-              "the conclusion does not depend on the per-chain limitation quantified "
-              "in Table S9.", size=9)
+    # The DSSP re-run of the Section 3.6 loop-confound test is reported in the
+    # main text instead of as a supplementary table: Section 3.6 gives the DSSP
+    # strata with their size-matched nulls in prose (all contacts 0.387,
+    # loop-to-loop 0.190 against a null of 0.348 [0.252, 0.428], target loop
+    # 0.239 against 0.372, strand 0.264, helix 0.235) alongside the in-house
+    # values, and Table S4 carries the in-house strata. The underlying numbers
+    # remain in metadata/analysis/loop_confound_real_dssp.json, which
+    # code/phase6c_real_dssp.py writes.
 
     heading(doc, "S9. Analysis code", 1)
     para(doc,
@@ -1551,7 +1556,7 @@ def build_supplementary():
          "Database metadata, and records exclusion reasons for structures that do "
          "not enter the analysis."],
     ])
-    para(doc, "Table S11 Shared engine and corpus preparation scripts.", size=9)
+    para(doc, "Table S10 Shared engine and corpus preparation scripts.", size=9)
 
     heading(doc, "S9.2 Feature extraction and core analyses", 2)
     table(doc, [
@@ -1605,7 +1610,7 @@ def build_supplementary():
          "Resolution, redundancy, hydrogen-bond criterion and antibody-format "
          "controls."],
     ])
-    para(doc, "Table S12 Feature extraction and core analysis scripts.", size=9)
+    para(doc, "Table S11 Feature extraction and core analysis scripts.", size=9)
 
     heading(doc, "S9.3 Extended analyses, case studies and verification", 2)
     table(doc, [
@@ -1655,7 +1660,7 @@ def build_supplementary():
          "Generates the manuscript and this supplementary file, drawing numerical "
          "values from the result files so that text cannot drift from results."],
     ])
-    para(doc, "Table S13 Extended analyses, case studies and verification scripts.",
+    para(doc, "Table S12 Extended analyses, case studies and verification scripts.",
          size=9)
 
     heading(doc, "S10. Supplementary figures", 1)
@@ -1689,22 +1694,24 @@ def build_supplementary():
            "Fig. S14 Geometric spread of the contacted patch. (a) to (c) Probe side: radius of gyration, planarity, and number of spatially separate sub-patches. (d) to (f) The same three quantities for the target side.", width=5.9)
     figure(doc, "add6_functional_sites.png",
            "Fig. S15 Overlap between interfaces and ligand-binding sites. (a) Fraction of interface residues lying within a ligand-binding site. (b) Ligands most often defining those sites.", width=5.9)
-    figure(doc, "phase6c_conformation.png",
-           "Fig. S16 Backbone dihedrals, side-chain rotamers and burial. (a) to (c) Antibody-antigen: Ramachandran distribution of interface residues, chi1 for interface against background, and buried surface per residue. (d) to (f) The same three for general protein-protein interfaces.", width=5.9)
     figure(doc, "immunodominance_profile.png",
-           "Fig. S17 Per-position contact frequency across 42 independently raised antibodies against lysozyme C, in canonical numbering. Labelled positions are the eight most frequently contacted.", width=5.9)
-    figure(doc, "case_lysozyme.png",
-           "Fig. S18 Lysozyme C case study. (a) Fraction of the 42 antibodies contacting each position, with catalytic residues marked by dashed lines. (b) Sequence conservation at each position from 236 aligned UniRef50 homologues.", width=5.9)
+           "Fig. S16 Per-position contact frequency across 42 independently raised antibodies against lysozyme C, in canonical numbering. Labelled positions are the eight most frequently contacted.", width=5.9)
     figure(doc, "case_matched_targets.png",
-           "Fig. S19 Proteins solved both with an antibody and with a natural partner. (a) Distribution of Jaccard overlap between the epitope and the partner site across 16 matched proteins. (b) The highest-overlap pairs individually.", width=5.9)
+           "Fig. S17 Proteins solved both with an antibody and with a natural partner. (a) Distribution of Jaccard overlap between the epitope and the partner site across 16 matched proteins. (b) The highest-overlap pairs individually.", width=5.9)
     figure(doc, "phase2_interface_inventory.png",
-           "Fig. S20 Interface size and packing. (a) to (f) Residue pairs per interface, interface residues on each side, atom contacts, contacts per probe residue, and mean closest-approach distance. Distributions are over cluster30 units.", width=5.9)
+           "Fig. S18 Interface size and packing. (a) to (f) Residue pairs per interface, interface residues on each side, atom contacts, contacts per probe residue, and mean closest-approach distance. Distributions are over cluster30 units.", width=5.9)
     figure(doc, "add7_equivalence.png",
-           "Fig. S21 Equivalence testing of the reported null results. Points give the difference of means between the classes, bars the bootstrap interval, and the shaded band the equivalence margin. Green marks quantities established as equivalent.", width=5.9)
+           "Fig. S19 Equivalence testing of the reported null results. Points give the difference of means between the classes, bars the bootstrap interval, and the shaded band the equivalence margin. Green marks quantities established as equivalent.", width=5.9)
     figure(doc, "add7_channel_null.png",
-           "Fig. S22 Permutation null for readout-channel independence. (a) Antibody-antigen. (b) General protein-protein. The shaded band is the correlation expected if the moiety of a contact carried no grammar information.", width=5.9)
+           "Fig. S20 Permutation null for readout-channel independence. (a) Antibody-antigen. (b) General protein-protein. The shaded band is the correlation expected if the moiety of a contact carried no grammar information.", width=5.9)
     figure(doc, "add7_crystallisability.png",
-           "Fig. S23 Test of whether the interface geometry difference reflects crystallisability. (a) Radius of gyration and (b) planarity effects within quartiles of bound-protein length and within the high-resolution subset.", width=5.9)
+           "Fig. S21 Test of whether the interface geometry difference reflects crystallisability. (a) Radius of gyration and (b) planarity effects within quartiles of bound-protein length and within the high-resolution subset.", width=5.9)
+    # NOTE: supp_contact_types.png was rendered by hand in PyMOL and its script
+    # was never committed. The image was recovered from the shipped supplementary
+    # document and placed in figures/ so the build is reproducible, but the panel
+    # cannot currently be regenerated from source. See the repository README.
+    figure(doc, "supp_contact_types.png",
+           "Fig. S22 Interface contact types annotated by the extraction pipeline, each in a high-resolution antibody-antigen complex. Antibody-side carbons are blue and antigen-side carbons wheat, and the annotated contact is a yellow dashed line. (a) Salt bridge, an arginine guanidinium to a glutamate carboxylate. (b) Hydrogen bond, a threonine hydroxyl to an asparagine amide. (c) Van der Waals contact between two apolar side chains. (d) Aromatic stacking of two rings. (e) Cation-pi contact, an arginine to a tyrosine ring. (f) The antibody signature, a tyrosine hydroxyl hydrogen bonding to the antigen main chain. PDB identifiers are printed on each panel.", width=5.9)
 
     heading(doc, "S11. Supplementary data files", 1)
     table(doc, [
@@ -1726,8 +1733,58 @@ def build_supplementary():
         ["differential_cells.csv", "Per-cell differences with intervals"],
         ["modified_contacts.csv", "Modified residues and glycans at interfaces"],
     ])
-    para(doc, "Table S14 Supplementary data files provided with this manuscript.",
+    para(doc, "Table S13 Supplementary data files provided with this manuscript.",
          size=9)
+
+    heading(doc, "S12. Statistical design and null models", 1)
+    table(doc, [
+        ['Analysis', 'Estimand', 'Uncertainty', 'Significance test'],
+        ['Recognition grammar (residue pair)', 'Cross-class similarity of the 20x20 residue-pair contact preference', '2,000x unit bootstrap (stability interval)', 'Label-permutation of pooled units, 1,000x'],
+        ['Chemical-class grammar (6x6)', 'Same similarity at chemical-class resolution', '2,000x unit bootstrap', 'Descriptive'],
+        ['Per-cell differential map', 'Which residue pairs differ between the classes', '2,000x unit bootstrap on delta', 'Benjamini-Hochberg over unique cells'],
+        ['Interface physics and composition (Fig. 3)', 'Group difference in each per-interface contact-type fraction', 'unit bootstrap', 'Mann-Whitney U on unit means; TOST for equivalence'],
+        ['Area-derived heat-capacity change', 'Group difference in area-derived dCp per 1000 A^2 buried', 'unit bootstrap', 'Mann-Whitney U; rank-biserial effect'],
+        ['Readout channels (side- vs main-chain)', 'Cross-class similarity within each moiety channel; channel independence within a class', '2,000x unit bootstrap', 'Within-interface moiety-label permutation'],
+        ['Structural-context strata (loop / fold / resolution)', 'Whether the cross-class divergence survives matched context', '-', 'Size-matched null: random subsets of the unrestricted data at the stratum size'],
+        ['Functional-group map (14 groups)', 'Cross-class similarity of atom-level functional-group preference', 'unit bootstrap', 'Descriptive'],
+        ['Compositional distinguishability (two-background)', 'Distinguishability of an interface from its own accessible surface', 'unit bootstrap', 'Wilcoxon matched-pairs; rank-biserial'],
+        ['Protrusion and accessibility', 'Interface vs non-interface surface of the same protein', 'unit bootstrap', 'Matched-pairs test; rank-biserial'],
+        ['Threading / interface scoring (AUC)', 'Discrimination of native from identity-permuted decoys', 'across units', 'AUC, leave-one-unit-out; PPI subsampled to matched units'],
+        ['Descriptor separability (PCA / classifier)', 'Multivariate separability of the two classes', 'grouped cross-validation', 'Logistic-regression AUC, unit-grouped folds'],
+        ['Format equivalence (Fab vs single-domain)', 'Whether the two formats share one grammar', 'half-split ceiling', 'TOST against a 0.085 margin'],
+        ['Lysozyme case study', 'Spatial and thermodynamic convergence of 42 anti-lysozyme antibodies', '-', 'Descriptive / corroborative only'],
+    ])
+    para(doc, "Table S14 Statistical design of each major analysis. For each analysis "
+              "the table gives the estimand, the uncertainty method and the "
+              "significance test. The full design matrix, adding the independence "
+              "unit, weighting scheme, denominator or reference and multiple-testing "
+              "correction for every analysis, is specified in the Methods of the main "
+              "text. Effect sizes are computed from unit-weighted quantities on "
+              "cluster30 independence units; per-cell significance uses a "
+              "2,000-resample unit-bootstrap null, with the Benjamini-Hochberg "
+              "correction over the unique cells of each matrix.", size=9)
+
+    table(doc, [
+        ['Test', 'Null hypothesis', 'Rejection establishes', 'Result'],
+        ['Grammar-identity permutation', 'The two matrices are samples of one shared grammar', 'The two grammars are genuinely distinct, not one grammar sampled twice', 'r = 0.42 vs null 0.80 (95% 0.73-0.85), p ≤ 0.001'],
+        ['Moiety-grammar permutation (within a class)', 'The side-chain vs main-chain label carries no preference', 'Sequence and shape channels encode genuinely different preferences', 'antibody 0.28 vs 0.53; PPI 0.55 vs 0.94; p ≤ 0.005 each'],
+        ['Size-matched null (stratified comparisons)', 'A correlation drop under stratification is due to reduced sample size alone', 'The stratification effect is real, beyond sample-size attenuation', 'loop-loop 0.19 vs null 0.35 (0.25-0.43): below null'],
+        ['Comparator size-matched null (Fig. 4a)', 'A subclass correlation differs from the full reference only because it has fewer units', 'The subclass genuinely diverges beyond sample size', 'heteromeric 0.39 and no-disulfide 0.36 both below null 0.42'],
+        ['Reliability ceiling (unequal subgroups)', 'Reference value, not a null: the maximum correlation attainable at the smaller subgroup size', 'Places an unequal-size correlation on a precision scale', 'Fab vs single-domain 0.18 within ceiling 0.25 (0.12-0.37)'],
+        ['Equivalence test, TOST (null results)', 'The true difference is at least as large as the margin', 'The two classes are statistically equivalent within the margin', 'salt bridges, opposite-charge pairs, stacking all equivalent, p < 0.0001'],
+        ['Unit bootstrap (stability interval)', 'Uncertainty estimate, not a null', 'Quantifies sampling uncertainty; attenuated on correlations, so reported as a stability interval', 'intervals accompany every matrix statistic'],
+    ])
+    para(doc, "Table S15 Null models and permutation tests. Each row gives the null "
+              "hypothesis, what its rejection establishes and the observed result. "
+              "The construction of each null distribution is detailed in the Methods "
+              "of the main text. All tests are two-sided, except the grammar-identity "
+              "and moiety-grammar permutations, which are one-sided, lower-tail, and "
+              "use 1,000 relabellings unless noted; bootstrap intervals use 2,000 "
+              "unit resamples.", size=9)
+
+    heading(doc, "Supplementary Data S1. Corpus manifest (all PDB identifiers)", 1)
+    para(doc, "The complete list of every structure screened for this study is provided as the accompanying spreadsheet Supplementary_Data_S1_corpus_manifest.xlsx (also available as metadata/corpus_manifest.csv in the code repository). It records all 3,084 structures screened, 774 antibody-antigen and 2,310 general protein-protein complexes, of which 2,804 entered the analysis set; the remainder carry an explicit exclusion reason.")
+    para(doc, "For each structure the table gives: PDB identifier; class (antibody-antigen or general protein-protein); structure title; experimental method and resolution; antibody format (Fab, Fv, single-domain heavy or light) and heavy-chain species where applicable; the two interface partners (paratope/epitope for antibodies) with the bound-protein length; antigen type and organism; the 30% sequence-identity independence unit (cluster30) and its size; the number of residue-pair contacts at the 4.5 angstrom heavy-atom criterion; whether the structure entered the analysis set; and, if not, the reason it was excluded. A README sheet in the same file defines every column.")
 
     out = C.ROOT / "SUPPLEMENTARY.docx"
     doc.save(str(out))
