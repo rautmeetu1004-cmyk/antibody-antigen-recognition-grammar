@@ -55,6 +55,50 @@ def J(name):
     return json.loads(p.read_text()) if p.exists() else {}
 
 
+def fgroup(arm):
+    """log2 odds ratio and raw count per (paratope group, antigen group).
+
+    group_a is the antibody side and group_b the antigen side, the orientation
+    convention set in phase6b_functional_groups.py, so the key order carries the
+    direction of the contact and must not be sorted.
+    """
+    import csv
+    out = {}
+    path = C.OUT_INT / f"fgroup_matrix_{arm}.csv"
+    if not path.exists():
+        return out
+    with path.open() as fh:
+        for r in csv.DictReader(fh):
+            out[(r["group_a"], r["group_b"])] = (float(r["log2_or"]),
+                                                 int(r["raw"]))
+    return out
+
+
+def tyrosine_backbone(ab, ppi):
+    """Both orientations of the phenol-hydroxyl-to-backbone contact.
+
+    Section 3.5 reports this as a bidirectional enrichment: the paratope-to-antigen
+    direction dominates in absolute frequency while the converse is more strongly
+    enriched because antigen tyrosine is rare. Quoting only one set of numbers
+    against a glyph of the other orientation would misstate the mechanism.
+    """
+    OH, NH, CO = "phenol -OH", "bb amide N-H", "bb carbonyl C=O"
+
+    def d(a, b):
+        va = ab.get((a, b), (0.0, 0))
+        vp = ppi.get((a, b), (0.0, 0))
+        return va[0] - vp[0], va[1]
+
+    fwd_nh, n_fwd_nh = d(OH, NH)
+    fwd_co, n_fwd_co = d(OH, CO)
+    rev_nh, n_rev_nh = d(NH, OH)
+    rev_co, n_rev_co = d(CO, OH)
+    return {
+        "forward": {"nh": fwd_nh, "co": fwd_co, "n": n_fwd_nh + n_fwd_co},
+        "converse": {"nh": rev_nh, "co": rev_co, "n": n_rev_nh + n_rev_co},
+    }
+
+
 # --------------------------------------------------------------------- schematics
 def antibody_glyph(ax, cx, cy, s=1.0):
     """A Y-shaped binder meeting an arbitrary surface."""
@@ -157,7 +201,7 @@ def panel_a(ax, hm, diff):
             fontsize=9, color=GREY)
 
 
-def panel_b(ax, rd):
+def panel_b(ax, rd, tyr):
     side = rd["cross_arm_map_r"]["side"]
     main = rd["cross_arm_map_r"]["main"]
     ax.set_xlim(0, 10); ax.set_ylim(0, 10); ax.axis("off")
@@ -182,14 +226,23 @@ def panel_b(ax, rd):
             fontsize=8.8, color=GREY)
     ax.plot([0.1, 9.9], [3.15, 3.15], color=FAINT, lw=1.1)
 
-    tyrosine_glyph(ax, 2.35, 2.05, s=0.95)
-    ax.text(5.05, 2.20, "tyrosine reads the backbone", fontsize=10.2,
-            fontweight="bold", color=CRIMSON, va="center")
-    ax.text(5.05, 1.52, "+0.56 to N–H,  +0.58 to C=O\nover the protein–protein "
-                        "baseline", fontsize=8.5, color=GREY, va="center",
-            linespacing=1.5)
-    ax.text(5.05, 0.52, "ring stacking is depleted", fontsize=8.3, color=GREY,
-            style="italic", va="center")
+    # column positions are set from measured text extents, not estimated character
+    # widths; test_graphical_abstract.py re-measures them and fails on any overlap
+    tyrosine_glyph(ax, 1.10, 1.75, s=0.62)
+    f, r = tyr["forward"], tyr["converse"]
+    ax.text(2.70, 2.70, "a tyrosine hydroxyl couples to the backbone",
+            fontsize=9.0, fontweight="bold", color=CRIMSON, va="center")
+    ax.text(6.75, 2.20, "N-H, C=O", fontsize=7.0, color=GREY, va="center")
+    ax.text(8.40, 2.20, "contacts", fontsize=7.0, color=GREY, va="center")
+    for y, lab, v in ((1.80, "paratope Tyr to antigen backbone", f),
+                      (1.34, "antigen Tyr to paratope backbone", r)):
+        ax.text(2.70, y, lab, fontsize=7.6, color=INK, va="center")
+        ax.text(6.75, y, f"{v['nh']:+.2f}, {v['co']:+.2f}", fontsize=7.6,
+                color=CRIMSON, va="center")
+        ax.text(8.40, y, f"{v['n']:,}", fontsize=7.6, color=GREY, va="center")
+    ax.text(0.12, 0.30, "enrichment over the protein-protein baseline;  "
+                        "ring stacking is depleted",
+            fontsize=7.6, color=GREY, va="center", style="italic")
 
 
 def panel_c(ax, epi):
@@ -227,6 +280,7 @@ def panel_c(ax, epi):
 if __name__ == "__main__":
     hm, diff = J("heatmap.json"), J("differential.json")
     rd, epi = J("readout.json"), J("epitope_logic.json")
+    tyr = tyrosine_backbone(fgroup("antibody"), fgroup("ppi"))
 
     fig = plt.figure(figsize=(16.2, 5.9))
     fig.patch.set_facecolor(CREAM)
@@ -234,7 +288,7 @@ if __name__ == "__main__":
                           wspace=0.30)
     axes = [fig.add_subplot(gs[0, i]) for i in range(3)]
     panel_a(axes[0], hm, diff)
-    panel_b(axes[1], rd)
+    panel_b(axes[1], rd, tyr)
     panel_c(axes[2], epi)
 
     for i, ax in enumerate(axes):
