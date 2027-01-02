@@ -14,12 +14,20 @@ Two failure modes this figure has actually had.
    string silently crosses the rule into the next panel. Each text element is
    measured with real font metrics and checked against its column.
 
+3. A drawing that no longer matches its number. Act (b) shows the four maps
+   the two similarity coefficients are computed over, so the printed r must be
+   the Pearson correlation of the cells actually drawn, and the maps must be
+   full rather than silently empty. Act (c) puts the two tyrosine orientations
+   on bars, so the bar lengths must carry the same ordering as the numbers:
+   the converse is the more enriched and must draw longer.
+
 Run:  /opt/homebrew/bin/python3 code/test_graphical_abstract.py
 """
 from __future__ import annotations
 
 import csv
 import json
+import math
 import pathlib
 import re
 import sys
@@ -43,6 +51,36 @@ def check(ok, msg):
     if not ok:
         problems.append(msg)
     return ok
+
+
+AA_ORDER = list("RKDENQHSTGAPCYWFMLIV")
+CLASSES = ["basic", "acidic", "polar", "special", "aromatic", "hydrophobic"]
+
+
+def pearson(a, b):
+    n = len(a)
+    ma, mb = sum(a) / n, sum(b) / n
+    sa = math.sqrt(sum((x - ma) ** 2 for x in a))
+    sb = math.sqrt(sum((x - mb) ** 2 for x in b))
+    return sum((x - ma) * (y - mb) for x, y in zip(a, b)) / (sa * sb)
+
+
+def residue_matrix(arm):
+    return {(r["probe_aa"], r["target_aa"]): float(r["log2_or"])
+            for r in csv.DictReader(
+                (INT / f"matrix_{arm}_cluster30.csv").open())}
+
+
+sys.path.insert(0, str(ROOT / "code"))
+import build_graphical_abstract_svg as B          # noqa: E402  (after ROOT)
+
+
+def rects(svg):
+    out = []
+    for m in re.finditer(r'<rect ([^>]*)/>', svg):
+        a = dict(re.findall(r'(\w[\w-]*)="([^"]*)"', m.group(1)))
+        out.append(a)
+    return out
 
 
 def fgroup(arm):
@@ -121,6 +159,75 @@ def main():
     check(f"{r_nh:+.2f}" != f"{f_nh:+.2f}",
           "the two orientations must not print the same value")
 
+    # ------------------------------------------- 1b. the maps are the statistic
+    # r = 0.84 is the correlation between the two class maps and r = 0.42 the
+    # correlation between the two residue maps, so the panel can be checked
+    # against itself: recompute from the same cells the figure draws.
+    cls = hm["chemical_classes"]
+    cls_ab = {tuple(k.split("|")): v for k, v in cls["antibody"].items()}
+    cls_pp = {tuple(k.split("|")): v for k, v in cls["ppi"].items()}
+    keys = [(a, b) for a in CLASSES for b in CLASSES]
+    check(all(k in cls_ab and k in cls_pp for k in keys),
+          "a chemical-class cell the figure draws is missing from the data")
+    r_cls = pearson([cls_ab[k] for k in keys], [cls_pp[k] for k in keys])
+    check(f"{r_cls:.2f}" == f'{cls["class_similarity_antibody_vs_ppi"]:.2f}',
+          f"the class maps drawn correlate at {r_cls:.3f}, but the figure "
+          f'prints {cls["class_similarity_antibody_vs_ppi"]:.2f}')
+
+    res_ab, res_pp = residue_matrix("antibody"), residue_matrix("ppi")
+    rkeys = [(a, b) for a in AA_ORDER for b in AA_ORDER
+             if (a, b) in res_ab and (a, b) in res_pp]
+    check(len(rkeys) == 400, f"expected 400 residue cells, found {len(rkeys)}")
+    r_res = pearson([res_ab[k] for k in rkeys], [res_pp[k] for k in rkeys])
+    check(f"{r_res:.2f}" ==
+          f'{hm["cluster30"]["grammar_similarity_antibody_vs_ppi"]:.2f}',
+          f"the residue maps drawn correlate at {r_res:.3f}, but the figure "
+          f'prints {hm["cluster30"]["grammar_similarity_antibody_vs_ppi"]:.2f}')
+
+    # and the right map is in the right frame. The cell colours are a
+    # deterministic function of the values, so the expected fill sequence can
+    # be rebuilt from each source and compared with what was drawn. Counting
+    # cells would not notice one arm's map being drawn into both frames.
+    allr = rects(svg)
+
+    def drawn_fills(x0, x1, width):
+        cells = [a for a in allr if a.get("width") == width
+                 and x0 <= float(a["x"]) < x1]
+        cells.sort(key=lambda a: (round(float(a["y"]), 1),
+                                  round(float(a["x"]), 1)))
+        return [a["fill"] for a in cells]
+
+    def want_fills(order, data):
+        return [B.heat(data.get((a, b))) for a in order for b in order]
+
+    for frame, (x0, x1) in (("antibody", (469, 567)), ("co-evolved",
+                                                       (583, 681))):
+        arm = "antibody" if frame == "antibody" else "ppi"
+        got = drawn_fills(x0, x1, "15.10")
+        check(got == want_fills(CLASSES, B.class_matrix(arm, hm)),
+              f"the {frame} chemical-class map is not the {arm} data")
+        check(len(got) == 36,
+              f"expected 36 {frame} class cells, drew {len(got)}")
+        got = drawn_fills(x0, x1, "4.80")
+        check(got == want_fills(AA_ORDER, B.residue_matrix(arm)),
+              f"the {frame} residue map is not the {arm} data")
+        check(len(got) == 400,
+              f"expected 400 {frame} residue cells, drew {len(got)}")
+
+    # ------------------------------------- 1c. the bars carry the same ordering
+    # the orientation bug would show as the converse drawing shorter than the
+    # forward one, which the printed values alone would not catch
+    lanes = {}
+    for a in allr:
+        if a.get("fill") in ("#9E2B2B", "#857E74") and a.get("x") == "1096.00":
+            lanes[a["fill"]] = float(a["width"])
+    check(len(lanes) == 2,
+          f"expected one N-H bar per orientation, found {len(lanes)}")
+    if len(lanes) == 2:
+        check(lanes["#857E74"] > lanes["#9E2B2B"],
+              "the converse orientation is the more enriched one and must "
+              "draw the longer bar")
+
     # ---------------------------------------------------------- 2. the layout
     for e in texts:
         s = e.text or ""
@@ -146,8 +253,8 @@ def main():
     check(n_img == 3, f"expected 3 embedded renders, found {n_img}")
 
     # -------------------------------------------------------------- report
-    print(f"checked {len(expect) + 6} numbers and {len(texts)} text items "
-          f"across {len(RULES)} columns")
+    print(f"checked {len(expect) + 6} numbers, {872} map cells and "
+          f"{len(texts)} text items across {len(RULES)} columns")
     if problems:
         print(f"\n{len(problems)} problem(s):")
         for p in problems:

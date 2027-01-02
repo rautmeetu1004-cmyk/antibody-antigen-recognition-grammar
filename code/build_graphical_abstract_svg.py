@@ -1,6 +1,6 @@
 """Graphical abstract, vector, on white.
 
-Replaces the matplotlib version. Four acts read left to right, each one claim:
+Four acts read left to right, each one claim:
 
   (a) one pipeline measures two kinds of interface, shown as real structures
       from the analysis set rather than as cartoons of the idea
@@ -10,6 +10,14 @@ Replaces the matplotlib version. Four acts read left to right, each one claim:
       responsible can be named and shown as atoms
   (d) the specialisation sits on the antibody, not on the site it binds
 
+Acts (b) and (c) are drawn, not written. The four maps in (b) are the actual
+objects the two similarity coefficients are computed over: r = 0.84 is the
+Pearson correlation between the two 6x6 chemical-class matrices and r = 0.42
+between the two 20x20 residue matrices, so the reader sees the coarse pair
+agree and the fine pair part without being told. The channel split and the
+tyrosine mechanism in (c) are drawn as chemistry, with the numbers carried on
+bars rather than in sentences.
+
 Every number is read from the committed analysis outputs, and the two tyrosine
 orientations are reported separately, because the paratope-to-antigen direction
 the mechanism proposes and the converse direction carry very different
@@ -17,6 +25,7 @@ enrichments and only the converse was quoted in an earlier version.
 
 Inputs
   metadata/analysis/{heatmap,differential,readout,epitope_logic}.json
+  interactions/analysis/matrix_{antibody,ppi}_cluster30.csv
   interactions/analysis/fgroup_matrix_{antibody,ppi}.csv
   figures/ga_{antibody,coevolved,mechanism}.png   (code/pymol_graphical_abstract.py)
 
@@ -30,6 +39,7 @@ import base64
 import csv
 import io
 import json
+import math
 import pathlib
 import sys
 
@@ -51,7 +61,14 @@ CRIMSON = "#9E2B2B"
 SLATE = "#2E5C8A"
 SAGE = "#3E7A52"
 SAND = "#B9B3AB"
+TAUPE = "#857E74"     # the converse orientation, legible against the track
 FONT = "Helvetica Neue, Helvetica, Arial, sans-serif"
+
+# the same order the readout-channel figure uses, so the maps here and the
+# heatmaps in the paper can be read against each other
+AA_ORDER = list("RKDENQHSTGAPCYWFMLIV")
+CLASSES = ["basic", "acidic", "polar", "special", "aromatic", "hydrophobic"]
+CLAMP = 1.2          # log2 odds ratio at which the colour saturates
 
 
 def J(name):
@@ -67,6 +84,21 @@ def fgroup(arm):
     for r in csv.DictReader(p.open()):
         out[(r["group_a"], r["group_b"])] = (float(r["log2_or"]), int(r["raw"]))
     return out
+
+
+def residue_matrix(arm):
+    out = {}
+    p = INT / f"matrix_{arm}_cluster30.csv"
+    if not p.exists():
+        return out
+    for r in csv.DictReader(p.open()):
+        out[(r["probe_aa"], r["target_aa"])] = float(r["log2_or"])
+    return out
+
+
+def class_matrix(arm, hm):
+    raw = hm.get("chemical_classes", {}).get(arm, {})
+    return {tuple(k.split("|")): v for k, v in raw.items()}
 
 
 def tyrosine(ab, ppi):
@@ -119,18 +151,33 @@ def text(x, y, s, size=12, fill=INK, weight="normal", anchor="start",
         f'letter-spacing="{spacing}">{esc(s)}</text>')
 
 
-def line(x1, y1, x2, y2, stroke=RULE, w=1.0, dash=None):
+def line(x1, y1, x2, y2, stroke=RULE, w=1.0, dash=None, cap="butt"):
     d = f' stroke-dasharray="{dash}"' if dash else ""
     add(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" '
-        f'stroke="{stroke}" stroke-width="{w}"{d}/>')
+        f'stroke="{stroke}" stroke-width="{w}" stroke-linecap="{cap}"{d}/>')
+
+
+def poly(pts, stroke, w=1.6):
+    d = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
+    add(f'<polyline points="{d}" fill="none" stroke="{stroke}" '
+        f'stroke-width="{w}" stroke-linejoin="round" stroke-linecap="round"/>')
+
+
+def circ(cx, cy, r, fill="none", stroke=None, w=1.2):
+    s = f' stroke="{stroke}" stroke-width="{w}"' if stroke else ""
+    add(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{fill}"{s}/>')
+
+
+def rect(x, y, w_, h_, fill, rx=0.0, stroke=None, sw=1.0):
+    s = f' stroke="{stroke}" stroke-width="{sw}"' if stroke else ""
+    add(f'<rect x="{x:.2f}" y="{y:.2f}" width="{w_:.2f}" height="{h_:.2f}" '
+        f'rx="{rx:.1f}" fill="{fill}"{s}/>')
 
 
 def bar(x, y, width, frac, colour, h=9):
-    add(f'<rect x="{x:.1f}" y="{y:.1f}" width="{width:.1f}" height="{h}" '
-        f'rx="{h/2:.1f}" fill="{FAINT}"/>')
+    rect(x, y, width, h, FAINT, rx=h / 2)
     fw = max(h, width * max(0.0, min(1.0, frac)))
-    add(f'<rect x="{x:.1f}" y="{y:.1f}" width="{fw:.1f}" height="{h}" '
-        f'rx="{h/2:.1f}" fill="{colour}"/>')
+    rect(x, y, fw, h, colour, rx=h / 2)
 
 
 def image(href, x, y, w, h):
@@ -158,6 +205,110 @@ def act(x, letter, title):
     text(x + 20, 42, title, size=13.5, fill=INK, weight="bold")
 
 
+def arrow_down(x, y0, y1, colour=MUTED, w=1.4):
+    line(x, y0, x, y1 - 6, RULE, w, dash="3,3")
+    add(f'<path d="M {x - 5:.1f} {y1 - 7:.1f} L {x:.1f} {y1:.1f} '
+        f'L {x + 5:.1f} {y1 - 7:.1f} Z" fill="{colour}"/>')
+
+
+def arrow_right(x0, y, x1, colour, w=1.6):
+    line(x0, y, x1 - 5, y, colour, w, cap="round")
+    add(f'<path d="M {x1 - 6:.1f} {y - 4:.1f} L {x1:.1f} {y:.1f} '
+        f'L {x1 - 6:.1f} {y + 4:.1f} Z" fill="{colour}"/>')
+
+
+# --------------------------------------------------------------- heat maps
+def mix(c1, c2, t):
+    a = tuple(int(c1[i:i + 2], 16) for i in (1, 3, 5))
+    b = tuple(int(c2[i:i + 2], 16) for i in (1, 3, 5))
+    return "#%02X%02X%02X" % tuple(
+        round(a[i] + (b[i] - a[i]) * t) for i in range(3))
+
+
+def heat(v):
+    """White at parity, slate where depleted, crimson where enriched.
+
+    The exponent lifts the mid-range: a linear ramp leaves most cells of the
+    class matrices, whose values are small, indistinguishable from white, and
+    the panel's whole job is to let two maps be compared by eye.
+    """
+    if v is None:
+        return "#F4F3F1"
+    t = min(1.0, abs(v) / CLAMP) ** 0.62
+    return mix("#FFFFFF", CRIMSON if v > 0 else SLATE, t)
+
+
+def heatgrid(x, y, cell, order, data, gap=0.0):
+    n = len(order)
+    for i, a in enumerate(order):
+        for j, b in enumerate(order):
+            rect(x + j * cell, y + i * cell, cell - gap, cell - gap,
+                 heat(data.get((a, b))))
+    rect(x, y, n * cell, n * cell, "none", stroke=RULE, sw=0.8)
+    return n * cell
+
+
+def heat_legend(x, y, w_, h_=7):
+    """Three stops is enough: depleted, parity, enriched."""
+    steps = 48
+    for i in range(steps):
+        v = (-CLAMP) + 2 * CLAMP * (i + 0.5) / steps
+        rect(x + w_ * i / steps, y, w_ / steps + 0.4, h_, heat(v))
+    rect(x, y, w_, h_, "none", stroke=RULE, sw=0.7)
+    text(x, y + h_ + 10, "depleted", size=8.2, fill=MUTED)
+    text(x + w_ / 2, y + h_ + 10, "parity", size=8.2, fill=MUTED,
+         anchor="middle")
+    text(x + w_, y + h_ + 10, "enriched", size=8.2, fill=MUTED, anchor="end")
+
+
+# ------------------------------------------------------------------ chemistry
+def peptide(x, y, w_, channel):
+    """A backbone fragment with its side chains, one channel inked.
+
+    The same skeleton is drawn twice and only the emphasis moves, so the
+    contrast the two correlations measure, sequence read off side chains
+    against shape read off the main chain, is visible rather than asserted.
+    """
+    step = w_ / 6.0
+    top, bot = y, y + 15
+    vs = [(x + i * step, top if i % 2 == 0 else bot) for i in range(7)]
+    live = CRIMSON if channel == "main" else SAGE
+    dead = "#CFCCC7"
+    bb_col, sc_col = (live, dead) if channel == "main" else (dead, live)
+    bb_w, sc_w = (2.2, 1.3) if channel == "main" else (1.3, 2.2)
+
+    # side chains hang off the alpha carbons
+    for i in (1, 3, 5):
+        cx, cy = vs[i]
+        line(cx, cy, cx, cy + 14, sc_col, sc_w, cap="round")
+        circ(cx, cy + 17.5, 4.0, fill=sc_col)
+
+    poly(vs, bb_col, bb_w)
+
+    # the two main-chain groups the antibody reads: an amide donor and a
+    # carbonyl acceptor, alternating along the upper vertices
+    for i, kind in ((0, "nh"), (2, "co"), (4, "nh"), (6, "co")):
+        cx, cy = vs[i]
+        if kind == "co":
+            line(cx - 1.7, cy, cx - 1.7, cy - 9, bb_col, bb_w * 0.75)
+            line(cx + 1.7, cy, cx + 1.7, cy - 9, bb_col, bb_w * 0.75)
+            circ(cx, cy - 12.5, 3.6, fill="#FFFFFF", stroke=bb_col, w=bb_w)
+        else:
+            line(cx, cy, cx, cy - 8, bb_col, bb_w * 0.75)
+            circ(cx, cy - 10.5, 2.2, fill=bb_col)
+    return bot + 22
+
+
+def phenol(cx, cy, r, colour):
+    """Tyrosine: an aromatic ring and the hydroxyl that does the work."""
+    pts = [(cx + r * math.cos(math.radians(a)),
+            cy + r * math.sin(math.radians(a))) for a in range(-90, 270, 60)]
+    d = " ".join(f"{px:.1f},{py:.1f}" for px, py in pts)
+    add(f'<polygon points="{d}" fill="none" stroke="{colour}" '
+        f'stroke-width="1.9" stroke-linejoin="round"/>')
+    circ(cx, cy, r * 0.56, stroke=colour, w=1.3)
+
+
 # ----------------------------------------------------------------------- build
 def main():
     hm, diff = J("heatmap.json"), J("differential.json")
@@ -173,6 +324,7 @@ def main():
     # unit-level medians (0.716 and 0.716) but not of the overall fractions
     # (0.713 and 0.697), so the unit-level figure is the one reported here
     f_side = rd["unit_level_test"]["median_antibody"]
+    f_side_ppi = rd["unit_level_test"]["median_ppi"]
     roles = epi["roles"]
     para = roles["Antibody paratope"]["mean_abs_enrichment"]
     ppif = roles["PPI partner interface"]["mean_abs_enrichment"]
@@ -209,91 +361,169 @@ def main():
          fill=MUTED)
 
     # ---------------------------------------------------------------- act (b)
+    # the four maps ARE the two coefficients: r is the correlation between the
+    # left map and the right map of each row
     x1 = cols[1]
     act(x1, "b", "agreement depends on resolution")
-    bw = 300
-    text(x1, 88, "the same contacts, described more finely", size=10,
-         fill=GREY)
 
-    text(x1, 128, "by chemical class", size=11, fill=INK)
-    bar(x1, 138, bw, class_r, SAGE, h=11)
-    text(x1 + bw + 14, 150, f"{class_r:.2f}", size=25, fill=SAGE,
+    gsz = 96.0                       # both map pairs are drawn the same size
+    gap = 18.0
+    x_ab, x_pp = x1, x1 + gsz + gap
+    x_val = x_pp + gsz + 16
+    text(x_ab + gsz / 2, 66, "antibody", size=9.2, fill=CRIMSON,
+         anchor="middle", weight="bold")
+    text(x_pp + gsz / 2, 66, "co-evolved", size=9.2, fill=SLATE,
+         anchor="middle", weight="bold")
+
+    y_cls = 76
+    heatgrid(x_ab, y_cls, gsz / len(CLASSES), CLASSES,
+             class_matrix("antibody", hm), gap=0.9)
+    heatgrid(x_pp, y_cls, gsz / len(CLASSES), CLASSES,
+             class_matrix("ppi", hm), gap=0.9)
+    text(x_val, y_cls + 36, "by chemical class", size=9.8, fill=GREY)
+    text(x_val, y_cls + 66, f"{class_r:.2f}", size=30, fill=SAGE, weight="300")
+
+    arrow_down(x_ab + gsz + gap / 2, y_cls + gsz + 6, y_cls + gsz + 32)
+
+    y_res = y_cls + gsz + 40
+    heatgrid(x_ab, y_res, gsz / len(AA_ORDER), AA_ORDER,
+             residue_matrix("antibody"), gap=0.0)
+    heatgrid(x_pp, y_res, gsz / len(AA_ORDER), AA_ORDER,
+             residue_matrix("ppi"), gap=0.0)
+    text(x_val, y_res + 30, "by residue pair", size=9.8, fill=GREY)
+    text(x_val, y_res + 60, f"{res_r:.2f}", size=30, fill=CRIMSON,
          weight="300")
+    text(x_val, y_res + 78, f"null 0.80  ·  p = {pval:.3f}", size=8.6,
+         fill=MUTED)
 
-    # the collapse, drawn as a drop between the two bars
-    add(f'<path d="M {x1 + 14} 164 L {x1 + 14} 208" stroke="{RULE}" '
-        f'stroke-width="1.4" stroke-dasharray="3,3"/>')
-    add(f'<path d="M {x1 + 9} 202 L {x1 + 14} 210 L {x1 + 19} 202 Z" '
-        f'fill="{MUTED}"/>')
-    text(x1 + 28, 192, "resolved to residue identity", size=9.6, fill=MUTED,
-         style="italic")
+    heat_legend(x_ab, y_res + gsz + 14, gsz * 2 + gap)
 
-    text(x1, 230, "by residue pair", size=11, fill=INK)
-    bar(x1, 240, bw, res_r, CRIMSON, h=11)
-    text(x1 + bw + 14, 252, f"{res_r:.2f}", size=25, fill=CRIMSON,
-         weight="300")
-    text(x1, 274, f"against a one-grammar null of 0.80,  permutation "
-                  f"p = {pval:.3f}", size=9.4, fill=GREY)
+    # the channel the two grammars part on, drawn as the chemistry itself
+    y_ch = 396
+    line(x1, y_ch - 28, x1 + 340, y_ch - 28, RULE, 1.0)
+    for i, (lab, v, ch, col) in enumerate((
+            ("side chains", side, "side", SAGE),
+            ("main chain", main_r, "main", CRIMSON))):
+        cx = x1 + i * 182
+        peptide(cx + 6, y_ch, 108, ch)
+        text(cx, y_ch + 62, lab, size=10.6, fill=INK, weight="bold")
+        text(cx + 120, y_ch + 64, f"{v:.2f}", size=21, fill=col, weight="300",
+             anchor="end")
 
-    line(x1, 300, x1 + bw + 66, 300, RULE, 1.0)
+    # both classes route the same share of contacts through side chains, so
+    # the divergence above is not a difference in how much each channel is used
+    # one bar per class, both ending at the same place: two ticks on a shared
+    # track would sit on top of each other and read as one marker
+    y_sh = 498
+    for i, (v, col) in enumerate(((f_side, CRIMSON), (f_side_ppi, SLATE))):
+        yy = y_sh + i * 11
+        rect(x1, yy, 232, 8, FAINT, rx=4)
+        rect(x1, yy, 232 * v, 8, col, rx=4)
+    text(x1 + 242, y_sh + 17, f"{f_side:.2f}", size=14, fill=GREY)
+    text(x1, y_sh + 35, "of contacts read through target side chains,",
+         size=9.2, fill=MUTED)
+    text(x1, y_sh + 48, "the same share in both classes", size=9.2, fill=MUTED)
 
-    text(x1, 328, "which channel carries the disagreement", size=11,
-         fill=INK, weight="bold")
-    for i, (lab, sub, v, col) in enumerate((
-            ("side chains", "sequence readout", side, SAGE),
-            ("main chain", "shape readout", main_r, CRIMSON))):
-        cx = x1 + 8 + i * 190
-        add(f'<circle cx="{cx + 44}" cy="{396}" r="40" fill="{col}" '
-            f'fill-opacity="0.09" stroke="{col}" stroke-width="1.4"/>')
-        text(cx + 44, 406, f"{v:.2f}", size=26, fill=col, weight="300",
-             anchor="middle")
-        text(cx + 44, 456, lab, size=11, fill=INK, weight="bold",
-             anchor="middle")
-        text(cx + 44, 472, sub, size=9.4, fill=GREY, anchor="middle")
-    text(x1 + 140, 400, "vs", size=10, fill=MUTED, anchor="middle")
-
-    text(x1, 506, f"both classes read {f_side:.2f} of their contacts through "
-                  f"target", size=9.6, fill=GREY)
-    text(x1, 522, "side chains, so the two channels are used equally",
-         size=9.6, fill=GREY)
-    text(x1, 548, "the grammars agree on chemistry and part on", size=10,
-         fill=INK)
-    text(x1, 564, "how the antigen main chain is read", size=10, fill=INK)
+    text(x1, 570, "same chemistry, different grammar", size=11.5, fill=INK,
+         weight="bold")
 
     # ---------------------------------------------------------------- act (c)
     x2 = cols[2]
     act(x2, "c", "a tyrosine hydroxyl reads the backbone")
     me_uri, me_sz = embed("ga_mechanism.png", (900, 560))
-    place(me_uri, me_sz, x2 - 8, 58, 366, 236)
-    text(x2, 306, "paratope tyrosine donating to an antigen main-chain",
-         size=9.6, fill=GREY)
-    text(x2, 322, "carbonyl at 2.64 A,  PDB 3D9A", size=9.6, fill=GREY)
+    place(me_uri, me_sz, x2 - 8, 56, 366, 168)
+    text(x2, 238, "PDB 3D9A,  paratope Tyr H350 to the antigen main chain",
+         size=9.0, fill=MUTED)
 
-    line(x2, 344, x2 + 352, 344, RULE, 1.0)
+    # The same contact as chemistry. Both groups the table below scores are
+    # drawn, with each hydrogen bond pointing donor to acceptor: the tyrosine
+    # gives its hydroxyl hydrogen to a main-chain carbonyl and takes one back
+    # from a main-chain amide. Those are the C=O and N-H columns, so the
+    # picture and the numbers name the same two things. The main chain is
+    # stood on end because a horizontal one puts both bonds on the same line,
+    # where they read as a single contact rather than two.
+    y_sc = 306
+    ring_x, ring_y = x2 + 40, y_sc
+    phenol(ring_x, ring_y, 21, CRIMSON)
+    line(ring_x + 18, ring_y - 11, x2 + 72, ring_y - 24, CRIMSON, 1.9,
+         cap="round")
+    text(x2 + 76, ring_y - 20, "OH", size=11, fill=CRIMSON, weight="bold")
+    text(ring_x, ring_y + 46, "paratope Tyr", size=9.2, fill=CRIMSON,
+         anchor="middle")
+
+    bx0, bx1 = x2 + 252, x2 + 272
+    vs = [(bx0, y_sc - 34), (bx1, y_sc - 12), (bx0, y_sc + 10),
+          (bx1, y_sc + 32)]
+    poly(vs, GREY, 2.0)
+    text(x2 + 262, y_sc + 54, "antigen main chain", size=9.2, fill=GREY,
+         anchor="middle")
+
+    # the carbonyl acceptor, above
+    ox, oy = bx0 - 26, y_sc - 34
+    line(bx0, oy - 1.8, ox + 6, oy - 1.8, GREY, 1.5)
+    line(bx0, oy + 1.8, ox + 6, oy + 1.8, GREY, 1.5)
+    circ(ox, oy, 5.6, fill="#FFFFFF", stroke=GREY, w=1.7)
+    text(ox, oy + 3.2, "O", size=8.6, fill=GREY, anchor="middle")
+    text(ox, oy - 12, "C=O", size=8.4, fill=GREY, anchor="middle")
+
+    # the amide donor, below
+    nx, ny = bx0 - 24, y_sc + 10
+    line(bx0, ny, nx + 3, ny, GREY, 1.5, cap="round")
+    circ(nx, ny, 2.8, fill=GREY)
+    text(nx + 2, ny + 15, "N-H", size=8.4, fill=GREY, anchor="middle")
+
+    def hbond(xa, ya, xb, yb):
+        """Donor to acceptor, which is the direction the paper argues about."""
+        dx, dy = xb - xa, yb - ya
+        ln = math.hypot(dx, dy)
+        ux, uy = dx / ln, dy / ln
+        line(xa, ya, xb - 8 * ux, yb - 8 * uy, GREY, 1.5, dash="3.5,3.5")
+        px, py = -uy, ux
+        add(f'<path d="M {xb - 9 * ux + 4 * px:.1f} {yb - 9 * uy + 4 * py:.1f} '
+            f'L {xb - ux:.1f} {yb - uy:.1f} '
+            f'L {xb - 9 * ux - 4 * px:.1f} {yb - 9 * uy - 4 * py:.1f} Z" '
+            f'fill="{GREY}"/>')
+
+    hbond(x2 + 104, ring_y - 26, ox - 8, oy - 1)      # Tyr gives its hydrogen
+    hbond(nx - 7, ny + 1, x2 + 64, ring_y + 10)       # and takes one back
+    text(x2 + 144, ring_y - 42, "2.64 A", size=8.4, fill=GREY)
+
+    # both orientations, on bars, because the converse is the more enriched
+    # one and the forward the commoner one and the figure must not blur them
+    line(x2, 382, x2 + 352, 382, RULE, 1.0)
+    text(x2, 404, "enrichment over the co-evolved baseline", size=9.8,
+         fill=GREY)
+    bx, bw = x2 + 196, 58
+    text(bx + bw / 2, 420, "N-H", size=8.4, fill=MUTED, anchor="middle")
+    text(bx + bw + 14 + bw / 2, 420, "C=O", size=8.4, fill=MUTED,
+         anchor="middle")
+    text(x2 + 352, 420, "contacts", size=8.4, fill=MUTED, anchor="end")
+
     f_nh, f_co, f_n = tyr["fwd"]
     r_nh, r_co, r_n = tyr["rev"]
-    text(x2, 370, "enrichment over the co-evolved baseline", size=10.6,
-         fill=INK, weight="bold")
-    text(x2 + 214, 392, "N-H", size=9, fill=MUTED, anchor="middle")
-    text(x2 + 264, 392, "C=O", size=9, fill=MUTED, anchor="middle")
-    text(x2 + 330, 392, "contacts", size=9, fill=MUTED, anchor="end")
+    scale = 0.62                                  # bar full width at +0.62
     for i, (lab, nh, co, n, col) in enumerate((
             ("paratope Tyr to antigen backbone", f_nh, f_co, f_n, CRIMSON),
-            ("antigen Tyr to paratope backbone", r_nh, r_co, r_n, SAND))):
-        y = 414 + i * 26
-        text(x2, y, lab, size=9.8, fill=INK)
-        text(x2 + 214, y, f"{nh:+.2f}", size=9.8, fill=col, anchor="middle")
-        text(x2 + 264, y, f"{co:+.2f}", size=9.8, fill=col, anchor="middle")
-        text(x2 + 330, y, f"{n:,}", size=9.8, fill=GREY, anchor="end")
-    text(x2, 478, "enriched in both directions; the proposed orientation is",
-         size=9.4, fill=GREY)
-    text(x2, 493, "the commoner one, the converse the more enriched because",
-         size=9.4, fill=GREY)
-    text(x2, 508, "antigen tyrosine is rare", size=9.4, fill=GREY)
-    text(x2, 534, "a germline donor against an acceptor every", size=10,
-         fill=INK)
-    text(x2, 550, "protein backbone already presents", size=10, fill=INK)
-    text(x2, 572, "aromatic ring stacking is depleted", size=9.4, fill=MUTED,
+            ("antigen Tyr to paratope backbone", r_nh, r_co, r_n, TAUPE))):
+        y = 442 + i * 34
+        text(x2, y + 8, lab, size=9.4, fill=INK)
+        for k, v in enumerate((nh, co)):
+            gx = bx + k * (bw + 14)
+            rect(gx, y, bw, 10, FAINT, rx=5)
+            rect(gx, y, max(4.0, bw * min(1.0, v / scale)), 10, col, rx=5)
+            text(gx + bw / 2, y + 22, f"{v:+.2f}", size=8.8, fill=col,
+                 anchor="middle")
+        # area, not radius, carries the count, so 2,827 against 1,059 is not
+        # read as a threefold difference in size
+        r_dot = math.sqrt(n / f_n) * 9.0
+        circ(x2 + 338, y + 5, r_dot, fill=col, stroke=None)
+        text(x2 + 352, y + 22, f"{n:,}", size=8.8, fill=GREY, anchor="end")
+
+    text(x2, 536, "a germline donor against an acceptor", size=11.5, fill=INK,
+         weight="bold")
+    text(x2, 553, "every protein backbone already presents", size=11.5,
+         fill=INK, weight="bold")
+    text(x2, 574, "aromatic ring stacking is depleted", size=9.0, fill=MUTED,
          style="italic")
 
     # ---------------------------------------------------------------- act (d)
