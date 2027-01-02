@@ -1,10 +1,14 @@
 """PyMOL: show the mechanism the statistics predicted.
 
-Phase 6b found that the single most antibody-enriched functional-group contact is
-the tyrosine phenol -OH hydrogen bonding to the ANTIGEN BACKBONE (+0.56 to N-H,
-+0.58 to C=O), and Phase 5 found that backbone readout is the channel where antibody
-and general-PPI grammars diverge most (cross-arm r = 0.135). Those are statistical
-claims about 36,810 contacts. This renders the actual atoms.
+Phase 6b measures functional-group contacts with the paratope on one side and the
+antigen on the other, and the two directions differ. What this script draws is the
+PARATOPE tyrosine phenol -OH donating to the ANTIGEN main chain, enriched over the
+co-evolved baseline by +0.14 at the backbone amide and +0.19 at the carbonyl across
+2,827 contacts. The converse, an antigen tyrosine reading the paratope backbone, is
+rarer at 1,059 contacts but more strongly enriched, at +0.56 and +0.58. Those larger
+numbers belong to the converse and must not be attached to the bonds drawn here.
+Phase 5 found backbone readout is the channel where the antibody and general-PPI
+grammars diverge most (cross-arm r = 0.13). This renders the actual atoms.
 
 Selected examples are the highest-resolution instances in the corpus, so the
 geometry shown is real rather than modelled: every bond drawn is 2.6-3.1 A between
